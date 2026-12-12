@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../lib/api';
 
 /** The API refuses anything bigger; see MAX_QR_IMAGE_BYTES on the server. */
 const MAX_BYTES = 1024 * 1024;
@@ -103,3 +104,36 @@ export function QrUploadField({
     </div>
   );
 }
+
+/** Thumbnail of an account's stored QR code, fetched with the admin's token. */
+export function QrThumb({ accountId, version }: { accountId: string; version: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    let cancelled = false;
+    api
+      .beneficiaryQr(accountId)
+      .then((blob) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setSrc(url);
+      })
+      .catch(() => setSrc(null));
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [accountId, version]);
+
+  if (!src) return <span className="muted">Loading...</span>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" title="Open full size">
+      <img
+        src={src}
+        alt="UPI QR code"
+        style={{ width: 72, height: 72, objectFit: 'contain', background: '#fff', border: '1px solid #ddd' }}
+      />
+    </a>
+  );
+}
+

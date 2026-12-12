@@ -159,6 +159,7 @@ export class PlatformService {
         beneficiaryAccountId: event.activePaymentConfig?.beneficiaryAccount.id ?? null,
         // Whether guests are shown the organizer's QR code as well as the link.
         hasQr: Boolean(event.activePaymentConfig?.beneficiaryAccount.qrUpdatedAt),
+        qrUpdatedAt: event.activePaymentConfig?.beneficiaryAccount.qrUpdatedAt ?? null,
         entryCount: event._count.entries,
         totals: totalsFor(event.id),
         lastActivityAt: lastActivityByEvent.get(event.id) ?? null,

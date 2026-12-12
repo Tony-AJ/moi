@@ -102,6 +102,8 @@ export interface PlatformEvent {
   beneficiaryAccountId: string | null;
   /** Whether guests are shown the organizer's own UPI QR code. */
   hasQr: boolean;
+  /** When that QR was uploaded; changes on every replacement. */
+  qrUpdatedAt: string | null;
   totals: {
     submittedPaise: number;
     verifiedPaise: number;

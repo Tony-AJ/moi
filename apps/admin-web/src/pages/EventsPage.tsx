@@ -11,7 +11,7 @@ import {
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useEventScope } from '../lib/scope';
-import { readQrImage } from '../components/QrUploadField';
+import { QrThumb, readQrImage } from '../components/QrUploadField';
 
 function GuestQr({ event }: { event: EventSummary }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -76,38 +76,6 @@ function GuestQr({ event }: { event: EventSummary }) {
         </div>
       </div>
     </div>
-  );
-}
-
-/** Thumbnail of an account's stored QR code, fetched with the admin's token. */
-function QrThumb({ accountId, version }: { accountId: string; version: string }) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let url: string | null = null;
-    let cancelled = false;
-    api
-      .beneficiaryQr(accountId)
-      .then((blob) => {
-        if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setSrc(url);
-      })
-      .catch(() => setSrc(null));
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [accountId, version]);
-
-  if (!src) return <span className="muted">Loading...</span>;
-  return (
-    <a href={src} target="_blank" rel="noreferrer" title="Open full size">
-      <img
-        src={src}
-        alt="UPI QR code"
-        style={{ width: 72, height: 72, objectFit: 'contain', background: '#fff', border: '1px solid #ddd' }}
-      />
-    </a>
   );
 }
 

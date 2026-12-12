@@ -10,7 +10,7 @@ import {
   type PlatformMember,
   type PlatformWorkspace,
 } from '../lib/api';
-import { QrUploadField, readQrImage } from '../components/QrUploadField';
+import { QrThumb, QrUploadField, readQrImage } from '../components/QrUploadField';
 
 interface IssuedCredentials {
   name: string;
@@ -593,6 +593,13 @@ export function PlatformPage() {
     });
   }
 
+  async function removeQr(accountId: string) {
+    if (!window.confirm('Remove this QR code? Guests will only see the pay link and UPI ID.')) return;
+    await act(async () => {
+      await api.platform.setPayeeQr(accountId, null);
+    });
+  }
+
   function passwordSaved(member: PlatformMember, password: string) {
     setSettingPasswordFor(null);
     setCredentials({
@@ -900,6 +907,7 @@ export function PlatformPage() {
                   <th>Date</th>
                   <th>Guest form</th>
                   <th>UPI</th>
+                  <th>Guest QR code</th>
                   <th className="num">Entries</th>
                   <th className="num">Verified</th>
                   <th className="num">Submitted</th>
@@ -919,32 +927,48 @@ export function PlatformPage() {
                     </td>
                     <td>
                       {event.upiId ? (
-                        <>
-                          <span className="mono" title={event.payeeName ?? ''}>
-                            {event.upiId}
-                          </span>{' '}
-                          <span className={'badge ' + (event.hasQr ? 'VERIFIED' : 'AWAITING_VERIFICATION')}>
-                            {event.hasQr ? 'QR set' : 'No QR'}
-                          </span>
-                          {event.beneficiaryAccountId ? (
-                            <label className="btn secondary small" style={{ marginLeft: 6 }}>
-                              {event.hasQr ? 'Replace QR' : 'Upload QR'}
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp"
-                                hidden
-                                disabled={busy}
-                                onChange={(domEvent) => {
-                                  const file = domEvent.target.files?.[0];
-                                  domEvent.target.value = '';
-                                  if (file) void uploadQr(event.beneficiaryAccountId!, file);
-                                }}
-                              />
-                            </label>
-                          ) : null}
-                        </>
+                        <span className="mono" title={event.payeeName ?? ''}>
+                          {event.upiId}
+                        </span>
                       ) : (
                         <span className="badge AWAITING_VERIFICATION">Not set up</span>
+                      )}
+                    </td>
+                    <td>
+                      {event.beneficiaryAccountId ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {event.hasQr && event.qrUpdatedAt ? (
+                            <QrThumb accountId={event.beneficiaryAccountId} version={event.qrUpdatedAt} />
+                          ) : (
+                            <span className="badge AWAITING_VERIFICATION">No QR</span>
+                          )}
+                          <label className={'btn small' + (event.hasQr ? ' secondary' : '')}>
+                            {event.hasQr ? 'Replace' : 'Upload QR'}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              hidden
+                              disabled={busy}
+                              onChange={(domEvent) => {
+                                const file = domEvent.target.files?.[0];
+                                domEvent.target.value = '';
+                                if (file) void uploadQr(event.beneficiaryAccountId!, file);
+                              }}
+                            />
+                          </label>
+                          {event.hasQr ? (
+                            <button
+                              className="btn secondary small"
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void removeQr(event.beneficiaryAccountId!)}
+                            >
+                              Remove
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="muted">Set a UPI ID first</span>
                       )}
                     </td>
                     <td className="num">{event.entryCount}</td>
