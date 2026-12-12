@@ -11,6 +11,7 @@ import {
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useEventScope } from '../lib/scope';
+import { readQrImage } from '../components/QrUploadField';
 
 function GuestQr({ event }: { event: EventSummary }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -78,6 +79,38 @@ function GuestQr({ event }: { event: EventSummary }) {
   );
 }
 
+/** Thumbnail of an account's stored QR code, fetched with the admin's token. */
+function QrThumb({ accountId, version }: { accountId: string; version: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    let cancelled = false;
+    api
+      .beneficiaryQr(accountId)
+      .then((blob) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setSrc(url);
+      })
+      .catch(() => setSrc(null));
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [accountId, version]);
+
+  if (!src) return <span className="muted">Loading...</span>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" title="Open full size">
+      <img
+        src={src}
+        alt="UPI QR code"
+        style={{ width: 72, height: 72, objectFit: 'contain', background: '#fff', border: '1px solid #ddd' }}
+      />
+    </a>
+  );
+}
+
 /**
  * Payment accounts for the workspace.
  *
@@ -90,11 +123,14 @@ function BeneficiaryPanel({
   events,
   onChanged,
   canEdit,
+  canSetQr,
 }: {
   events: EventSummary[];
   onChanged: () => Promise<void>;
   /** Only the super admin sets or changes an organizer's UPI account. */
   canEdit: boolean;
+  /** The organizer (owner or co-organizer) uploads their own account's QR code. */
+  canSetQr: boolean;
 }) {
   const [accounts, setAccounts] = useState<BeneficiaryAccount[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +185,33 @@ function BeneficiaryPanel({
     }
   }
 
+  async function uploadQr(id: string, file: File) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setBeneficiaryQr(id, await readQrImage(file));
+      await load();
+    } catch (qrError) {
+      setError(qrError instanceof Error ? qrError.message : 'Could not upload the QR code');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeQr(id: string) {
+    if (!window.confirm('Remove this QR code? Guests will only see the pay link and UPI ID.')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setBeneficiaryQr(id, null);
+      await load();
+    } catch (qrError) {
+      setError(qrError instanceof Error ? qrError.message : 'Could not remove the QR code');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function confirm(id: string) {
     setBusy(true);
     setError(null);
@@ -184,6 +247,13 @@ function BeneficiaryPanel({
         Contributions go straight to the account configured here. Confirm the details before an
         event uses it.
       </p>
+      {canSetQr ? (
+        <div className="alert info">
+          Upload your own UPI QR code for each account: open GPay, PhonePe or Paytm, go to your
+          profile, save or screenshot your QR code, and upload it here. Guests scan it on the pay
+          screen. It must be the QR for the same UPI ID shown in the row.
+        </div>
+      ) : null}
 
       {error ? <div className="alert err">{error}</div> : null}
 
@@ -195,6 +265,7 @@ function BeneficiaryPanel({
               <th>UPI id</th>
               <th>Payee</th>
               <th>Status</th>
+              <th>QR code (guests scan)</th>
               <th>Events</th>
               <th />
             </tr>
@@ -206,6 +277,43 @@ function BeneficiaryPanel({
                 <td>{account.upiId}</td>
                 <td>{account.payeeName}</td>
                 <td>{account.status === 'CONFIRMED' ? 'Confirmed' : 'Not confirmed'}</td>
+                <td>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {account.qrUpdatedAt ? (
+                      <QrThumb accountId={account.id} version={account.qrUpdatedAt} />
+                    ) : (
+                      <span className="badge AWAITING_VERIFICATION">No QR</span>
+                    )}
+                    {canSetQr ? (
+                      <>
+                        <label className={'btn small' + (account.qrUpdatedAt ? ' secondary' : '')}>
+                          {account.qrUpdatedAt ? 'Replace' : 'Upload QR'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            hidden
+                            disabled={busy}
+                            onChange={(domEvent) => {
+                              const file = domEvent.target.files?.[0];
+                              domEvent.target.value = '';
+                              if (file) void uploadQr(account.id, file);
+                            }}
+                          />
+                        </label>
+                        {account.qrUpdatedAt ? (
+                          <button
+                            className="btn secondary small"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void removeQr(account.id)}
+                          >
+                            Remove
+                          </button>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                </td>
                 <td>{account._count.paymentConfigs}</td>
                 <td>
                   {!canEdit || account.status === 'CONFIRMED' ? null : (
@@ -599,7 +707,12 @@ export function EventsPage() {
 
       {error ? <div className="alert err">{error}</div> : null}
 
-      <BeneficiaryPanel events={events} onChanged={reload} canEdit={canCreateEvents} />
+      <BeneficiaryPanel
+        events={events}
+        onChanged={reload}
+        canEdit={canCreateEvents}
+        canSetQr={isOwner || canCreateEvents}
+      />
 
       {canCreateEvents ? (
         <div className="panel">

@@ -192,6 +192,12 @@ workspace instead.
 another event for an existing organizer. Without `upiId` it reuses the
 organizer's confirmed UPI account, visible to them immediately with their existing login.
 
+### `PATCH /admin/beneficiaries/:id/qr` · `GET /admin/beneficiaries/:id/qr`
+The organizer (workspace owner or admin, or the super admin acting in the
+workspace) uploads their own account's UPI QR code: `{ "qrImage": "data:..." }`,
+or `{ "qrImage": null }` to remove it. Event staff get `403`. `GET` returns the
+stored image for the admin preview. The UPI id itself stays super-admin only.
+
 ### `PATCH /admin/platform/beneficiaries/:accountId/qr`
 `{ "qrImage": "data:image/png;base64,..." }` replaces a payment account's QR
 code; `{ "qrImage": null }` removes it. Applies to every event on that account.

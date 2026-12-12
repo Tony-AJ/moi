@@ -253,6 +253,8 @@ export interface BeneficiaryAccount {
   accountLast4: string | null;
   status: 'UNCONFIRMED' | 'CONFIRMED' | 'DISABLED';
   confirmedAt: string | null;
+  /** When the organizer's UPI QR code was uploaded; null when there is none. */
+  qrUpdatedAt: string | null;
   createdAt: string;
   _count: { paymentConfigs: number; statementImports: number };
 }
@@ -573,6 +575,16 @@ export const api = {
 
   confirmBeneficiary: (id: string) =>
     request<BeneficiaryAccount>('/admin/beneficiaries/' + id + '/confirm', { method: 'POST' }),
+
+  /** Uploads or replaces the account's UPI QR code; null removes it. */
+  setBeneficiaryQr: (id: string, qrImage: string | null) =>
+    request<{ id: string; qrUpdatedAt: string | null }>('/admin/beneficiaries/' + id + '/qr', {
+      method: 'PATCH',
+      body: { qrImage },
+    }),
+
+  /** The stored QR image, for the preview. */
+  beneficiaryQr: (id: string) => request<Blob>('/admin/beneficiaries/' + id + '/qr', { raw: true }),
 
   selectEventBeneficiary: (eventId: string, beneficiaryAccountId: string) =>
     request<EventPaymentConfig>('/admin/beneficiaries/events/' + eventId + '/select', {

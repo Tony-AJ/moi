@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Length, Matches } from 'class-validator';
+import { IsOptional, IsString, Length, Matches, MaxLength, ValidateIf } from 'class-validator';
 
 export class CreateBeneficiaryDto {
   /**
@@ -43,4 +43,12 @@ export class CreateBeneficiaryDto {
 export class SelectBeneficiaryDto {
   @IsString()
   beneficiaryAccountId!: string;
+}
+
+/** The account's UPI QR code as a data URL; null removes it. */
+export class SetBeneficiaryQrDto {
+  @ValidateIf((dto: SetBeneficiaryQrDto) => dto.qrImage !== null)
+  @IsString()
+  @MaxLength(1_450_000, { message: 'The QR code image must be under 1 MB' })
+  qrImage!: string | null;
 }

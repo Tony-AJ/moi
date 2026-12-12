@@ -8,8 +8,13 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { isValidVpa } from '../../common/utils/upi.util';
+import { decodeQrImage } from '../../common/utils/qr-image.util';
 import type { WorkspaceScope } from '../workspaces/workspace-access.service';
-import { CreateBeneficiaryDto, SelectBeneficiaryDto } from './dto/beneficiary.dto';
+import {
+  CreateBeneficiaryDto,
+  SelectBeneficiaryDto,
+  SetBeneficiaryQrDto,
+} from './dto/beneficiary.dto';
 
 @Injectable()
 export class BeneficiariesService {
@@ -31,6 +36,7 @@ export class BeneficiariesService {
         accountLast4: true,
         status: true,
         confirmedAt: true,
+        qrUpdatedAt: true,
         createdAt: true,
         _count: { select: { paymentConfigs: true, statementImports: true } },
       },
@@ -76,6 +82,61 @@ export class BeneficiariesService {
     });
 
     return account;
+  }
+
+  /**
+   * The organizer uploading the QR code of their own account, for guests to
+   * scan. Owners and workspace admins only: event staff cannot change where
+   * guests send money.
+   */
+  async setQr(
+    id: string,
+    dto: SetBeneficiaryQrDto,
+    scope: WorkspaceScope,
+    actorId: string,
+    ip?: string,
+  ) {
+    if (scope.role === 'EVENT_STAFF') {
+      throw new ForbiddenException('Only the organizer can change the payment QR code');
+    }
+    const account = await this.prisma.beneficiaryAccount.findFirst({
+      where: { id, workspaceId: scope.workspaceId },
+      select: { id: true, upiId: true },
+    });
+    if (!account) throw new NotFoundException('Payment account not found');
+
+    const qr = dto.qrImage ? decodeQrImage(dto.qrImage) : null;
+    const updated = await this.prisma.beneficiaryAccount.update({
+      where: { id },
+      data: qr
+        ? { qrImage: qr.bytes, qrImageMime: qr.mime, qrUpdatedAt: new Date() }
+        : { qrImage: null, qrImageMime: null, qrUpdatedAt: null },
+      select: { id: true, qrUpdatedAt: true },
+    });
+
+    await this.audit.record({
+      adminUserId: actorId,
+      workspaceId: scope.workspaceId,
+      action: qr ? 'BENEFICIARY_QR_UPDATED' : 'BENEFICIARY_QR_REMOVED',
+      entityType: 'BeneficiaryAccount',
+      entityId: id,
+      ip,
+      metadata: { upiId: account.upiId, bytes: qr?.bytes.length ?? 0 },
+    });
+
+    return updated;
+  }
+
+  /** The stored QR image, for the admin preview. */
+  async getQr(id: string, scope: WorkspaceScope) {
+    const account = await this.prisma.beneficiaryAccount.findFirst({
+      where: { id, workspaceId: scope.workspaceId },
+      select: { qrImage: true, qrImageMime: true },
+    });
+    if (!account?.qrImage || !account.qrImageMime) {
+      throw new NotFoundException('No QR code uploaded for this account');
+    }
+    return { bytes: Buffer.from(account.qrImage), mime: account.qrImageMime };
   }
 
   /**
