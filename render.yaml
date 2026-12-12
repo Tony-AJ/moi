@@ -1,0 +1,43 @@
+# Render Blueprint for the MoiLedger API.
+# Database lives on Neon. Migrations run on every deploy, before the API starts,
+# over Neon's direct (non-pooler) connection: Prisma migrations can hang
+# through the pooler.
+#
+# Secrets use `sync: false`: set their values in the Render dashboard, never here.
+
+services:
+  - type: web
+    name: moi-ledger-api
+    runtime: node
+    region: singapore # closest to Neon ap-southeast-1
+    plan: free
+    branch: master
+    autoDeploy: true
+    healthCheckPath: /api/health
+    buildCommand: >-
+      corepack enable &&
+      pnpm install --frozen-lockfile &&
+      pnpm --filter @moi/api prisma:generate &&
+      pnpm --filter @moi/api build
+    # Free instances have no pre-deploy step, so migrations run at start.
+    # `migrate deploy` only applies pending migrations; it never resets data.
+    startCommand: >-
+      DATABASE_URL=$DATABASE_URL_UNPOOLED pnpm --filter @moi/api prisma:deploy &&
+      node apps/api/dist/main.js
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      - key: DATABASE_URL # Neon pooled URL (host contains -pooler)
+        sync: false
+      - key: DATABASE_URL_UNPOOLED # Neon direct URL (no -pooler), used for migrations
+        sync: false
+      - key: JWT_SECRET # 32+ random chars
+        sync: false
+      - key: CORS_ORIGINS # both Vercel origins, comma-separated
+        sync: false
+      - key: GUEST_WEB_URL # public guest site URL
+        sync: false
