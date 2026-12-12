@@ -63,9 +63,9 @@ node apps/api/dist/main.js
 [`render.yaml`](../render.yaml) at the repo root defines the API service. Its
 start command runs `prisma migrate deploy` against the Neon database before
 booting, so a pushed migration reaches production with the code that needs it.
-Migrations use `DATABASE_URL_UNPOOLED` (Neon's direct host, no `-pooler`);
-the app itself uses the pooled `DATABASE_URL`. Set both, plus `JWT_SECRET`,
-`CORS_ORIGINS` and `GUEST_WEB_URL`, in the Render dashboard.
+`DATABASE_URL` must be Neon's direct URL (host without `-pooler`): Prisma
+migrations hang through the pooler. Set it, plus `JWT_SECRET`, `CORS_ORIGINS`
+and `GUEST_WEB_URL`, in the Render dashboard.
 
 ## 3. Frontend environment
 
