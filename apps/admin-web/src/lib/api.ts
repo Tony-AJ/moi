@@ -366,7 +366,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     throw new ApiError('Could not reach the API. Is it running?', 0);
   }
 
-  if (response.status === 401) {
+  // A 401 means an expired session only when one was sent. Without a token
+  // (the sign-in request itself) it is a wrong email or password, and the
+  // server's own message must reach the form.
+  if (response.status === 401 && token) {
     auth.clear();
     if (!location.pathname.startsWith('/login')) location.assign('/login');
     throw new ApiError('Session expired. Please sign in again.', 401);
