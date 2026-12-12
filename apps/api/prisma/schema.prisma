@@ -230,6 +230,13 @@ model BeneficiaryAccount {
   accountLast4 String?
   status       BeneficiaryStatus @default(UNCONFIRMED)
 
+  /// The organizer's own UPI QR code image (as exported from their UPI
+  /// app), shown to guests next to the pay link. Many UPI apps refuse an
+  /// intent link to a personal account but accept a scan of the payee's QR.
+  qrImage     Bytes?
+  qrImageMime String?
+  qrUpdatedAt DateTime?
+
   /// The owner confirming the details is the only ownership evidence in v1;
   /// statement reconciliation supplies the proof of actual receipt.
   confirmedAt       DateTime?

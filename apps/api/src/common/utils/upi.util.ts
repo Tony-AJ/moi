@@ -6,7 +6,12 @@ export interface UpiLinkInput {
   amountPaise: number;
   /** Shown as the note inside the UPI app. */
   transactionNote?: string;
-  /** Our own entry code; echoed back by some apps as the merchant ref. */
+  /**
+   * Our own entry code. Kept for callers but NOT put in the link: `tr` is a
+   * merchant transaction reference, and UPI apps (GPay, PhonePe) commonly
+   * refuse a link carrying one that points at a personal account. The entry
+   * code still travels in the note.
+   */
   referenceId?: string;
 }
 
@@ -22,7 +27,6 @@ export function buildUpiLink(input: UpiLinkInput): string {
   params.set('am', paiseToRupeeString(input.amountPaise));
   params.set('cu', 'INR');
   if (input.transactionNote) params.set('tn', input.transactionNote.slice(0, 50));
-  if (input.referenceId) params.set('tr', input.referenceId);
   return `upi://pay?${params.toString()}`;
 }
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Ip, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Ip, Param, Post, StreamableFile } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { throttleConfig } from '../../common/throttle.config';
 import { EntriesService } from './entries.service';
@@ -27,6 +27,22 @@ export class EntriesController {
   })
   status(@Param('token') token: string) {
     return this.entries.getStatus(token);
+  }
+
+  /** The organizer's own UPI QR code, as an image, for the guest to scan. */
+  @Get('entries/:token/payee-qr')
+  @Throttle({
+    default: { limit: throttleConfig.guestReadLimit, ttl: throttleConfig.globalTtlMs },
+  })
+  @Header('Cache-Control', 'private, max-age=86400')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async payeeQr(@Param('token') token: string) {
+    const qr = await this.entries.getPayeeQr(token);
+    return new StreamableFile(qr.bytes, {
+      type: qr.mime,
+      disposition: 'inline; filename="upi-qr"',
+      length: qr.bytes.length,
+    });
   }
 
   @Post('entries/:token/payment-reference')

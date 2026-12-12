@@ -7,6 +7,7 @@ import {
   AddWorkspaceEventDto,
   ProvisionOrganizerDto,
   SetPasswordDto,
+  SetPayeeQrDto,
   UpdatePlatformUserDto,
   UpdateWorkspaceStatusDto,
 } from './dto/platform.dto';
@@ -54,6 +55,17 @@ export class PlatformController {
     @Ip() ip: string,
   ) {
     return this.platform.updateWorkspaceStatus(workspaceId, dto, admin, ip);
+  }
+
+  /** Uploads, replaces or removes the organizer's UPI QR code for an account. */
+  @Patch('beneficiaries/:accountId/qr')
+  setPayeeQr(
+    @Param('accountId') accountId: string,
+    @Body() dto: SetPayeeQrDto,
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Ip() ip: string,
+  ) {
+    return this.platform.setPayeeQr(accountId, dto, admin, ip);
   }
 
   /**

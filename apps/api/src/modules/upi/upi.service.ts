@@ -20,6 +20,11 @@ export interface UpiHandoff {
   appLinks: Record<string, string>;
   /** Reminder rendered on the guest UI. */
   disclaimer: string;
+  /**
+   * API path (relative to the API base) of the organizer's own UPI QR code,
+   * or null when none was uploaded.
+   */
+  qrImagePath: string | null;
 }
 
 @Injectable()
@@ -46,6 +51,7 @@ export class UpiService {
     event: UpiPayeeConfig & { name: string };
     amountPaise: number;
     entryCode: string;
+    qrImagePath?: string | null;
   }): UpiHandoff {
     const { vpa, name } = this.resolvePayee(params.event);
     const transactionNote = `Moi ${params.entryCode}`;
@@ -68,6 +74,7 @@ export class UpiService {
         phonepe: `phonepe://pay?${query}`,
         paytm: `paytmmp://pay?${query}`,
       },
+      qrImagePath: params.qrImagePath ?? null,
       disclaimer:
         'Approve the payment inside your UPI app. Returning to this page does not confirm payment — your contribution is marked verified only after it is matched against the bank statement.',
     };

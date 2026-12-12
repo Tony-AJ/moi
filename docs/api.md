@@ -78,6 +78,14 @@ original entry with `"deduplicated": true`.
 ### `GET /entries/:token/status`
 Entry status by opaque token, including claimed references.
 
+The `upi` block carries `upiLink` (no `tr` param: UPI apps refuse a merchant
+reference on a personal VPA) and `qrImagePath`, the organizer's own QR code
+when one was uploaded, else `null`.
+
+### `GET /entries/:token/payee-qr`
+The organizer's UPI QR code image (PNG/JPEG/WebP) for the payee this entry is
+pinned to. `404` when none was uploaded.
+
 ### `POST /entries/:token/payment-reference`
 Records a claimed UPI reference. Rate limit: 10/min.
 
@@ -165,9 +173,13 @@ Creates the workspace, the event and the organizer login in one transaction.
   "hostName": "Kumar Family",
   "venue": "Sri Krishna Mahal",
   "upiId": "kumar.family@okicici",
-  "payeeName": "Kumar Family"
+  "payeeName": "Kumar Family",
+  "qrImage": "data:image/png;base64,iVBORw0KGgo..."
 }
 ```
+
+`qrImage` (optional) is the organizer's own UPI QR code as a data URL: PNG,
+JPEG or WebP, under 1 MB, file signature checked against the declared type.
 
 Returns `workspace`, `event` (with `guestUrl`), `organizer` and
 `password` (generated, e.g. `Kq7M-x3Pa-9WtZ`). The password is returned only
@@ -176,9 +188,13 @@ here, stored only as a bcrypt hash, and never written to the audit log.
 workspace instead.
 
 ### `POST /admin/platform/workspaces/:workspaceId/events`
-`{ "eventName", "eventDate", "hostName?", "venue?", "upiId?", "payeeName?" }` —
+`{ "eventName", "eventDate", "hostName?", "venue?", "upiId?", "payeeName?", "qrImage?" }` —
 another event for an existing organizer. Without `upiId` it reuses the
 organizer's confirmed UPI account, visible to them immediately with their existing login.
+
+### `PATCH /admin/platform/beneficiaries/:accountId/qr`
+`{ "qrImage": "data:image/png;base64,..." }` replaces a payment account's QR
+code; `{ "qrImage": null }` removes it. Applies to every event on that account.
 
 ### `PATCH /admin/platform/workspaces/:workspaceId`
 `{ "status": "SUSPENDED", "reason": "..." }` or `{ "status": "ACTIVE" }`.

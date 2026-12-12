@@ -13,10 +13,12 @@ import { AdminEventsService } from '../admin-events/admin-events.service';
 import type { AdminPrincipal } from '../../common/decorators/current-admin.decorator';
 import { generateTemporaryPassword } from '../../common/utils/password.util';
 import { slugify } from '../../common/utils/token.util';
+import { decodeQrImage, type DecodedQrImage } from '../../common/utils/qr-image.util';
 import {
   AddWorkspaceEventDto,
   ProvisionOrganizerDto,
   SetPasswordDto,
+  SetPayeeQrDto,
   UpdatePlatformUserDto,
   UpdateWorkspaceStatusDto,
 } from './dto/platform.dto';
@@ -82,7 +84,13 @@ export class PlatformService {
             venue: true,
             isOpen: true,
             activePaymentConfigId: true,
-            activePaymentConfig: { select: { upiIdSnapshot: true, payeeNameSnapshot: true } },
+            activePaymentConfig: {
+              select: {
+                upiIdSnapshot: true,
+                payeeNameSnapshot: true,
+                beneficiaryAccount: { select: { id: true, qrUpdatedAt: true } },
+              },
+            },
             createdAt: true,
             _count: { select: { entries: true } },
           },
@@ -148,6 +156,9 @@ export class PlatformService {
         paymentReady: Boolean(event.activePaymentConfigId),
         upiId: event.activePaymentConfig?.upiIdSnapshot ?? null,
         payeeName: event.activePaymentConfig?.payeeNameSnapshot ?? null,
+        beneficiaryAccountId: event.activePaymentConfig?.beneficiaryAccount.id ?? null,
+        // Whether guests are shown the organizer's QR code as well as the link.
+        hasQr: Boolean(event.activePaymentConfig?.beneficiaryAccount.qrUpdatedAt),
         entryCount: event._count.entries,
         totals: totalsFor(event.id),
         lastActivityAt: lastActivityByEvent.get(event.id) ?? null,
@@ -180,6 +191,9 @@ export class PlatformService {
     // One transaction: a half-provisioned organizer (a user with no
     // workspace, or a workspace with no owner) would block the retry with
     // "email already exists" and need a manual cleanup.
+    // Decoded before anything is written, so a bad image fails the request cleanly.
+    const qr = dto.qrImage ? decodeQrImage(dto.qrImage) : undefined;
+
     const created = await this.prisma.$transaction(async (tx) => {
       const workspace = await tx.workspace.create({
         data: {
@@ -235,6 +249,7 @@ export class PlatformService {
         eventId: event.id,
         upiId: dto.upiId,
         payeeName: dto.payeeName,
+        qr,
         actorId: actor.id,
       });
 
@@ -300,6 +315,8 @@ export class PlatformService {
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
 
+    const qr = dto.qrImage ? decodeQrImage(dto.qrImage) : undefined;
+
     const event = await this.prisma.$transaction(async (tx) => {
       const created = await tx.event.create({
         data: {
@@ -319,6 +336,7 @@ export class PlatformService {
           eventId: created.id,
           upiId: dto.upiId,
           payeeName: dto.payeeName ?? dto.upiId,
+          qr,
           actorId: actor.id,
         });
       } else {
@@ -333,6 +351,7 @@ export class PlatformService {
             eventId: created.id,
             upiId: existing.upiId,
             payeeName: existing.payeeName,
+            qr,
             actorId: actor.id,
           });
         }
@@ -508,6 +527,39 @@ export class PlatformService {
   }
 
   /**
+   * Replaces the QR code guests scan for a payment account, or removes it
+   * with null. The QR must be the organizer's own, for the same UPI id.
+   */
+  async setPayeeQr(accountId: string, dto: SetPayeeQrDto, actor: AdminPrincipal, ip?: string) {
+    const account = await this.prisma.beneficiaryAccount.findUnique({
+      where: { id: accountId },
+      select: { id: true, workspaceId: true, upiId: true },
+    });
+    if (!account) throw new NotFoundException('Payment account not found');
+
+    const qr = dto.qrImage ? decodeQrImage(dto.qrImage) : null;
+    await this.prisma.beneficiaryAccount.update({
+      where: { id: accountId },
+      data: qr
+        ? { qrImage: qr.bytes, qrImageMime: qr.mime, qrUpdatedAt: new Date() }
+        : { qrImage: null, qrImageMime: null, qrUpdatedAt: null },
+    });
+
+    await this.audit.record({
+      adminUserId: actor.id,
+      workspaceId: account.workspaceId,
+      isSupportAccess: true,
+      action: qr ? 'BENEFICIARY_QR_UPDATED' : 'BENEFICIARY_QR_REMOVED',
+      entityType: 'BeneficiaryAccount',
+      entityId: account.id,
+      ip,
+      metadata: { upiId: account.upiId, bytes: qr?.bytes.length ?? 0 },
+    });
+
+    return { id: account.id, hasQr: Boolean(qr) };
+  }
+
+  /**
    * Points an event at a UPI account in its workspace, creating and
    * confirming the account if it is new. The super admin entering the
    * organizer's UPI id is the confirmation; statement reconciliation is
@@ -520,16 +572,22 @@ export class PlatformService {
       eventId: string;
       upiId: string;
       payeeName: string;
+      /** Left out: an existing account keeps the QR code it already has. */
+      qr?: DecodedQrImage;
       actorId: string;
     },
   ) {
     const now = new Date();
+    const qrData = params.qr
+      ? { qrImage: params.qr.bytes, qrImageMime: params.qr.mime, qrUpdatedAt: now }
+      : {};
     const account = await tx.beneficiaryAccount.upsert({
       where: { workspaceId_upiId: { workspaceId: params.workspaceId, upiId: params.upiId } },
       update: {
         status: 'CONFIRMED',
         confirmedAt: now,
         confirmedByUserId: params.actorId,
+        ...qrData,
       },
       create: {
         workspaceId: params.workspaceId,
@@ -539,7 +597,9 @@ export class PlatformService {
         status: 'CONFIRMED',
         confirmedAt: now,
         confirmedByUserId: params.actorId,
+        ...qrData,
       },
+      select: { id: true, upiId: true, payeeName: true },
     });
 
     const latest = await tx.eventPaymentConfig.findFirst({

@@ -268,7 +268,7 @@ export function EventPage() {
             </select>
             <p className="hint">
               {paymentMethod === 'UPI'
-                ? 'The next screen opens your UPI app with the amount already filled in.'
+                ? "The next screen shows the organizer's UPI QR code and a pay link with the amount filled in."
                 : 'The organizer will confirm the cash at the venue.'}
             </p>
           </div>

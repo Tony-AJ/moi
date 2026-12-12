@@ -8,8 +8,12 @@ import {
   IsString,
   Length,
   Matches,
+  MaxLength,
   ValidateIf,
 } from 'class-validator';
+
+/** base64 of a 1 MB image, plus the data URL prefix. */
+const QR_DATA_URL_MAX = 1_450_000;
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
@@ -72,6 +76,15 @@ export class ProvisionOrganizerDto {
   @Length(2, 120)
   payeeName!: string;
 
+  /**
+   * The organizer's own UPI QR code (PNG/JPEG/WebP data URL), shown to
+   * guests beside the pay link.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(QR_DATA_URL_MAX, { message: 'The QR code image must be under 1 MB' })
+  qrImage?: string;
+
   /** Organizer's password, chosen by the super admin. Left out: generated. */
   @IsOptional()
   @IsString()
@@ -116,6 +129,23 @@ export class AddWorkspaceEventDto {
   @Transform(trim)
   @Length(2, 120)
   payeeName?: string;
+
+  /**
+   * QR code for the account this event collects into: the new UPI id when
+   * one is given, otherwise the organizer's existing account.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(QR_DATA_URL_MAX, { message: 'The QR code image must be under 1 MB' })
+  qrImage?: string;
+}
+
+/** Replaces (or, with null, removes) a payment account's QR code. */
+export class SetPayeeQrDto {
+  @ValidateIf((dto: SetPayeeQrDto) => dto.qrImage !== null)
+  @IsString()
+  @MaxLength(QR_DATA_URL_MAX, { message: 'The QR code image must be under 1 MB' })
+  qrImage!: string | null;
 }
 
 export class UpdatePlatformUserDto {

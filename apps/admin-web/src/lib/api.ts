@@ -98,6 +98,10 @@ export interface PlatformEvent {
   paymentReady: boolean;
   upiId: string | null;
   payeeName: string | null;
+  /** The payment account the event collects into, when one is set. */
+  beneficiaryAccountId: string | null;
+  /** Whether guests are shown the organizer's own UPI QR code. */
+  hasQr: boolean;
   totals: {
     submittedPaise: number;
     verifiedPaise: number;
@@ -441,6 +445,8 @@ export const api = {
       venue?: string;
       upiId: string;
       payeeName: string;
+      /** The organizer's own UPI QR code, as a data URL. */
+      qrImage?: string;
       /** Left out: the server generates one. */
       password?: string;
     }) =>
@@ -455,11 +461,19 @@ export const api = {
         venue?: string;
         upiId?: string;
         payeeName?: string;
+        qrImage?: string;
       },
     ) =>
       request<PlatformEvent>('/admin/platform/workspaces/' + workspaceId + '/events', {
         method: 'POST',
         body: payload,
+      }),
+
+    /** Uploads or replaces a payment account's UPI QR code; null removes it. */
+    setPayeeQr: (accountId: string, qrImage: string | null) =>
+      request<{ id: string; hasQr: boolean }>('/admin/platform/beneficiaries/' + accountId + '/qr', {
+        method: 'PATCH',
+        body: { qrImage },
       }),
 
     /** Leave password out to have one generated. */

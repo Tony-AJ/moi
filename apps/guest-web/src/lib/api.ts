@@ -25,6 +25,8 @@ export interface UpiHandoff {
   upiLink: string;
   appLinks: Record<string, string>;
   disclaimer: string;
+  /** API path of the organizer's own UPI QR code, or null when none was uploaded. */
+  qrImagePath: string | null;
 }
 
 export type PaymentStatus =
@@ -57,6 +59,11 @@ export interface EntryView {
   possibleDuplicate?: boolean;
   deduplicated?: boolean;
   claims?: { utr: string; status: string; submittedAt: string }[];
+}
+
+/** Absolute URL for an API path such as UpiHandoff.qrImagePath. */
+export function apiUrl(path: string): string {
+  return API_BASE + path;
 }
 
 export class ApiError extends Error {

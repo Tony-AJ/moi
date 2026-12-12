@@ -10,6 +10,7 @@ import {
   type PlatformMember,
   type PlatformWorkspace,
 } from '../lib/api';
+import { QrUploadField, readQrImage } from '../components/QrUploadField';
 
 interface IssuedCredentials {
   name: string;
@@ -249,6 +250,7 @@ function ProvisionForm({
   const [venue, setVenue] = useState('');
   const [upiId, setUpiId] = useState('');
   const [payeeName, setPayeeName] = useState('');
+  const [qrImage, setQrImage] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -266,6 +268,7 @@ function ProvisionForm({
         password: password || undefined,
         upiId: upiId.trim(),
         payeeName: payeeName.trim() || organizerName.trim(),
+        qrImage: qrImage ?? undefined,
         organizerName: organizerName.trim(),
         organizerEmail: organizerEmail.trim(),
         organizerPhone: organizerPhone.trim() || undefined,
@@ -399,9 +402,19 @@ function ProvisionForm({
           />
         </div>
       </div>
+      <div className="toolbar">
+        <QrUploadField
+          id="p-qr"
+          label="Organizer's UPI QR code (screenshot from their GPay / PhonePe / Paytm)"
+          value={qrImage}
+          onChange={setQrImage}
+        />
+      </div>
       <p className="muted">
         Check this ID with the organizer before saving: every UPI contribution for the event goes
-        straight into it.
+        straight into it. Guests see both a pay link and this QR code; many UPI apps refuse the
+        link for a personal account but accept a scan of the QR, so upload it. The QR must be for
+        the same UPI ID.
       </p>
 
       <div className="row-actions">
@@ -429,6 +442,7 @@ function AddEventForm({
   const [eventDate, setEventDate] = useState('');
   const [upiId, setUpiId] = useState('');
   const [payeeName, setPayeeName] = useState('');
+  const [qrImage, setQrImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const currentUpi = workspace.events.find((event) => event.upiId)?.upiId ?? null;
@@ -443,6 +457,7 @@ function AddEventForm({
         eventDate: new Date(eventDate + 'T10:00:00').toISOString(),
         upiId: upiId.trim() || undefined,
         payeeName: upiId.trim() ? payeeName.trim() || workspace.name : undefined,
+        qrImage: qrImage ?? undefined,
       });
       await onAdded();
     } catch (addError) {
@@ -504,6 +519,17 @@ function AddEventForm({
           />
         </div>
       </div>
+      <div className="toolbar">
+        <QrUploadField
+          id={'add-qr-' + workspace.id}
+          label={
+            'UPI QR code for this account' +
+            (currentUpi ? ' (leave empty to keep the current one)' : '')
+          }
+          value={qrImage}
+          onChange={setQrImage}
+        />
+      </div>
       <p className="muted">The organizer sees it straight away with their existing login.</p>
     </form>
   );
@@ -558,6 +584,13 @@ export function PlatformPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Every event on that account shows the new QR to its guests at once. */
+  async function uploadQr(accountId: string, file: File) {
+    await act(async () => {
+      await api.platform.setPayeeQr(accountId, await readQrImage(file));
+    });
   }
 
   function passwordSaved(member: PlatformMember, password: string) {
@@ -886,9 +919,30 @@ export function PlatformPage() {
                     </td>
                     <td>
                       {event.upiId ? (
-                        <span className="mono" title={event.payeeName ?? ''}>
-                          {event.upiId}
-                        </span>
+                        <>
+                          <span className="mono" title={event.payeeName ?? ''}>
+                            {event.upiId}
+                          </span>{' '}
+                          <span className={'badge ' + (event.hasQr ? 'VERIFIED' : 'AWAITING_VERIFICATION')}>
+                            {event.hasQr ? 'QR set' : 'No QR'}
+                          </span>
+                          {event.beneficiaryAccountId ? (
+                            <label className="btn secondary small" style={{ marginLeft: 6 }}>
+                              {event.hasQr ? 'Replace QR' : 'Upload QR'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                hidden
+                                disabled={busy}
+                                onChange={(domEvent) => {
+                                  const file = domEvent.target.files?.[0];
+                                  domEvent.target.value = '';
+                                  if (file) void uploadQr(event.beneficiaryAccountId!, file);
+                                }}
+                              />
+                            </label>
+                          ) : null}
+                        </>
                       ) : (
                         <span className="badge AWAITING_VERIFICATION">Not set up</span>
                       )}

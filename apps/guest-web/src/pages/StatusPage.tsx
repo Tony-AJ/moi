@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { ApiError, api, type EntryView } from '../lib/api';
+import { ApiError, api, apiUrl, type EntryView } from '../lib/api';
 import { Banner, Card, EventHeader, Spinner, StatusBadge, Steps, SummaryRow } from '../components/ui';
 
 export function StatusPage() {
@@ -13,6 +13,41 @@ export function StatusPage() {
   const [submitting, setSubmitting] = useState(false);
   const [paymentOpened, setPaymentOpened] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [qrFailed, setQrFailed] = useState(false);
+
+  async function copyUpiId(vpa: string) {
+    try {
+      await navigator.clipboard.writeText(vpa);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  /**
+   * Saves the QR to the phone so a guest paying on this same phone can scan
+   * it from the gallery inside their UPI app. Fetched as a blob because the
+   * download attribute is ignored for a cross-origin link.
+   */
+  async function downloadQr(path: string, entryCode: string) {
+    try {
+      const response = await fetch(apiUrl(path));
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = 'upi-qr-' + entryCode + (blob.type === 'image/jpeg' ? '.jpg' : blob.type === 'image/webp' ? '.webp' : '.png');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch {
+      window.open(apiUrl(path), '_blank', 'noopener');
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -121,10 +156,67 @@ export function StatusPage() {
       {isUpi && entry.upi && entry.paymentStatus !== 'VERIFIED' ? (
         <Card title="Step 1 — Pay by UPI">
           <SummaryRow label="Pay to" value={entry.upi.payeeName} />
-          <SummaryRow label="UPI ID" value={entry.upi.payeeVpa} />
+          <SummaryRow
+            label="UPI ID"
+            value={
+              <span>
+                {entry.upi.payeeVpa}{' '}
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ padding: '2px 10px', fontSize: 13, width: 'auto', margin: 0 }}
+                  onClick={() => void copyUpiId(entry.upi!.payeeVpa)}
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </span>
+            }
+          />
           <SummaryRow label="Amount" value={'₹' + entry.upi.amountRupees} />
           <SummaryRow label="Note" value={entry.upi.transactionNote} />
 
+          {entry.upi.qrImagePath && !qrFailed ? (
+            <div style={{ marginTop: 16, textAlign: 'center' }}>
+              <p style={{ fontWeight: 600, margin: '0 0 8px' }}>Option 1 — Scan the QR code</p>
+              <img
+                src={apiUrl(entry.upi.qrImagePath)}
+                alt={'UPI QR code for ' + entry.upi.payeeName}
+                onError={() => setQrFailed(true)}
+                style={{
+                  width: 240,
+                  maxWidth: '100%',
+                  height: 'auto',
+                  background: '#fff',
+                  padding: 8,
+                  borderRadius: 8,
+                  border: '1px solid #e5e5e5',
+                }}
+              />
+              <div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => {
+                    setPaymentOpened(true);
+                    void downloadQr(entry.upi!.qrImagePath!, entry.entryCode);
+                  }}
+                >
+                  Save QR to phone
+                </button>
+              </div>
+              <p className="hint" style={{ textAlign: 'left' }}>
+                Scan it with GPay, PhonePe, Paytm or any UPI app, enter{' '}
+                <strong>{'₹' + entry.upi.amountRupees}</strong> and add the note{' '}
+                <strong>{entry.upi.transactionNote}</strong>. Paying from this same phone? Tap
+                &ldquo;Save QR to phone&rdquo;, then in your UPI app tap Scan and pick the image
+                from your gallery.
+              </p>
+            </div>
+          ) : null}
+
+          {entry.upi.qrImagePath && !qrFailed ? (
+            <p style={{ fontWeight: 600, margin: '16px 0 0' }}>Option 2 — Pay with a direct link</p>
+          ) : null}
           <div style={{ marginTop: 14 }}>
             <a
               className="btn"
@@ -156,8 +248,9 @@ export function StatusPage() {
             {entry.upi.disclaimer}
           </p>
           <p className="hint">
-            On a laptop the buttons will not open anything — scan the QR code with your phone
-            instead, or pay the UPI ID above manually.
+            {entry.upi.qrImagePath && !qrFailed
+              ? 'If a link says the payment cannot be completed, use the QR code above instead, or send the amount to the UPI ID manually. On a laptop the links will not open anything: scan the QR with your phone.'
+              : 'If a link says the payment cannot be completed, open your UPI app and send the amount to the UPI ID above manually, with the note shown.'}
           </p>
         </Card>
       ) : null}

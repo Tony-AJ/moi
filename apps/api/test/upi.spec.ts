@@ -15,7 +15,9 @@ describe('UPI link builder', () => {
     expect(params.get('pa')).toBe('someone@okicici');
     expect(params.get('am')).toBe('1000.00');
     expect(params.get('cu')).toBe('INR');
-    expect(params.get('tr')).toBe('MOI-000123');
+    // Merchant-only param: apps reject it on a personal VPA.
+    expect(params.get('tr')).toBeNull();
+    expect(params.get('tn')).toBe('Moi MOI-000123');
   });
 
   it('validates VPAs', () => {

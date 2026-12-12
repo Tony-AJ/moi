@@ -27,6 +27,11 @@ const STATUS_COPY: Record<string, string> = {
   REJECTED: 'The organizer marked this entry as not received. Please contact them if this is wrong.',
 };
 
+/** Only whether a QR exists, never the image bytes, rides along with an entry. */
+const PAYMENT_CONFIG_QR_INCLUDE = {
+  beneficiaryAccount: { select: { qrUpdatedAt: true } },
+} as const;
+
 @Injectable()
 export class EntriesService {
   constructor(
@@ -39,7 +44,10 @@ export class EntriesService {
   async createEntry(slug: string, dto: CreateEntryDto, ip?: string) {
     const event = await this.prisma.event.findUnique({
       where: { slug },
-      include: { activePaymentConfig: true, workspace: { select: { status: true } } },
+      include: {
+        activePaymentConfig: { include: PAYMENT_CONFIG_QR_INCLUDE },
+        workspace: { select: { status: true } },
+      },
     });
     if (!event) throw new NotFoundException('Event not found');
     if (!event.isOpen) {
@@ -142,6 +150,27 @@ export class EntriesService {
     return this.toGuestView(entry, event, { possibleDuplicate }, event.activePaymentConfig);
   }
 
+  /**
+   * The organizer's UPI QR code for the account this entry was sent to.
+   * Served per entry token so it is the pinned payee, not the event's
+   * current one.
+   */
+  async getPayeeQr(token: string) {
+    const entry = await this.prisma.moiEntry.findUnique({
+      where: { accessToken: token },
+      select: {
+        paymentConfig: {
+          select: { beneficiaryAccount: { select: { qrImage: true, qrImageMime: true } } },
+        },
+      },
+    });
+    const account = entry?.paymentConfig?.beneficiaryAccount;
+    if (!account?.qrImage || !account.qrImageMime) {
+      throw new NotFoundException('No QR code for this payment');
+    }
+    return { bytes: Buffer.from(account.qrImage), mime: account.qrImageMime };
+  }
+
   async getStatus(token: string) {
     const entry = await this.prisma.moiEntry.findUnique({
       where: { accessToken: token },
@@ -150,7 +179,7 @@ export class EntriesService {
         // The pinned snapshot, so the status page keeps showing the payee the
         // guest was originally sent to even if the host has since switched
         // the event to a different account.
-        paymentConfig: true,
+        paymentConfig: { include: PAYMENT_CONFIG_QR_INCLUDE },
         paymentClaims: { orderBy: { createdAt: 'desc' } },
       },
     });
@@ -270,7 +299,11 @@ export class EntriesService {
     entry: MoiEntry,
     event: Prisma.EventGetPayload<{}>,
     extra: Record<string, unknown> = {},
-    paymentConfig?: { upiIdSnapshot: string; payeeNameSnapshot: string } | null,
+    paymentConfig?: {
+      upiIdSnapshot: string;
+      payeeNameSnapshot: string;
+      beneficiaryAccount?: { qrUpdatedAt: Date | null };
+    } | null,
   ) {
     // Built from the snapshot pinned to this entry rather than from the
     // event's current columns, so the guest is handed the same payee the
@@ -285,6 +318,13 @@ export class EntriesService {
             event: { ...payee, name: event.name },
             amountPaise: entry.amountPaise,
             entryCode: entry.entryCode,
+            // Versioned by upload time so a replaced QR is never served stale.
+            qrImagePath: paymentConfig?.beneficiaryAccount?.qrUpdatedAt
+              ? '/entries/' +
+                encodeURIComponent(entry.accessToken) +
+                '/payee-qr?v=' +
+                paymentConfig.beneficiaryAccount.qrUpdatedAt.getTime()
+              : null,
           })
         : null;
 

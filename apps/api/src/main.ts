@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
@@ -17,7 +18,11 @@ function assertRequiredEnv(): void {
 async function bootstrap(): Promise<void> {
   assertRequiredEnv();
 
-  const app = await NestFactory.create(AppModule, { bodyParser: true });
+  // Own body parsers: the default 100 kB JSON limit is too small for the
+  // organizer's UPI QR code image, which the admin UI sends as base64.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('urlencoded', { limit: '100kb', extended: true });
   const logger = new Logger('Bootstrap');
 
   app.setGlobalPrefix('api');
